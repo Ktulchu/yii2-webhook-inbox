@@ -1,0 +1,32 @@
+{
+  "name": "ktulchu/yii2-webhook-inbox",
+  "description": "Transactional webhook inbox for Yii2 and MySQL",
+  "type": "library",
+  "license": "MIT",
+  "require": {
+    "php": "^8.2",
+    "ext-pdo": "*",
+    "ext-pdo_mysql": "*",
+    "yiisoft/yii2": "^2.0.53"
+  },
+  "autoload": {
+    "psr-4": {
+      "Ktulchu\\Yii2WebhookInbox\\": "src/"
+    }
+  },
+  "repositories": [
+    {
+      "type": "composer",
+      "url": "https://asset-packagist.org"
+    }
+  ],
+  "config": {
+    "allow-plugins": {
+      "yiisoft/yii2-composer": true
+    }
+  },
+  "scripts": {
+    "test": "@php tests/integration.php",
+    "lint": "find src tests -name '*.php' -print0 | xargs -0 -n1 php -l"
+  }
+}

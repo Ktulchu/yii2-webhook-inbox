@@ -1,0 +1,45 @@
+name: CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mysql: ['5.6', '5.7', '8.0', '8.4']
+        php: ['8.2', '8.4']
+    services:
+      mysql:
+        image: mysql:${{ matrix.mysql }}
+        env:
+          MYSQL_ROOT_PASSWORD: root-test
+          MYSQL_DATABASE: inbox
+          MYSQL_USER: inbox
+          MYSQL_PASSWORD: inbox-test
+        ports:
+          - 3306/tcp
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 --silent"
+          --health-interval=10s --health-timeout=5s --health-retries=15
+    env:
+      INBOX_DSN: mysql:host=127.0.0.1;port=${{ job.services.mysql.ports[3306] }};dbname=inbox
+      INBOX_USER: inbox
+      INBOX_PASSWORD: inbox-test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: pdo_mysql, mbstring
+          tools: composer:v2
+          coverage: none
+      - run: composer validate --strict
+      - run: composer install --no-interaction --prefer-dist
+      - run: composer lint
+      - run: composer licenses --format=json
+      - run: composer audit
+      - run: composer test
