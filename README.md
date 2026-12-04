@@ -18,6 +18,9 @@ composer require ktulchu/yii2-webhook-inbox:dev-feature/mysql-inbox-v01
 Add to the existing console application configuration (preserve other migration namespaces):
 
 ~~~php
+'aliases' => [
+    '@Ktulchu/Yii2WebhookInbox' => '@vendor/ktulchu/yii2-webhook-inbox/src',
+],
 'controllerMap' => [
     'migrate' => [
         'class' => yii\console\controllers\MigrateController::class,
@@ -26,7 +29,7 @@ Add to the existing console application configuration (preserve other migration 
 ],
 ~~~
 
-Run yii migrate/up. The migration honors Yii's table prefix and creates one InnoDB table. Its down operation deletes inbox history. MySQL DDL is not transactional.
+Run `php yii migrate/up`. If the application configures read replicas, point the migrate controller's `db` setting at a master-only connection with the same `tablePrefix` (for example, `'db' => 'dbMigration'`, with `dbMigration` configured against the primary without replicas). Yii reads the migration history while applying DDL to the primary. The migration honors Yii's table prefix and creates one InnoDB table. Its down operation deletes inbox history. MySQL DDL is not transactional.
 
 ## Receive
 
@@ -60,12 +63,22 @@ $worker = new Worker(Yii::$app->db, $handler, 5);
 $worker->runOnce();
 ~~~
 
+For dedicated worker connections, configure session isolation before starting any transaction, for example on each connection open using Yii's `afterOpen` event:
+
+~~~php
+'on afterOpen' => static function ($event): void {
+    $event->sender->createCommand('SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED')->execute();
+},
+~~~
+
+Use a dedicated master-only worker connection; ensure the handler uses that same connection for all database effects. This setting does not change the global server isolation level.
+
 Configure a Worker instance under the worker property of Ktulchu\Yii2WebhookInbox\console\WorkerController in the host console controllerMap (e.g. webhook-worker). Run yii webhook-worker/run or yii webhook-worker/run 1 for one attempt. A supervisor should restart processes on infrastructure failures. For external side effects use a transactional outbox with its own deduplication.
 
 ## Guarantees and limits
 
 - Unique binary (source, event_id); only MySQL duplicate-key error 1062 is translated into a duplicate/conflict, after reading the master. No INSERT IGNORE.
-- MySQL 8 uses SKIP LOCKED. MySQL 5.6/5.7 uses a single ordered blocking FOR UPDATE current read, not an unsafe read-then-update claim. The legacy strategy trades throughput for simplicity; lock waits are possible. READ COMMITTED is recommended on dedicated worker connections, but not silently imposed.
+- MySQL 8 uses SKIP LOCKED. MySQL 5.6/5.7 uses a single ordered blocking FOR UPDATE current read and can wait behind a worker holding the first eligible row. With REPEATABLE READ, either strategy can encounter deadlocks on the inbox readiness index during concurrent processing. Configure READ COMMITTED on dedicated worker connections and supervise worker restarts after deadlocks. The package uses the application's connection isolation setting. See the [independent acceptance report](https://github.com/Ktulchu/yii2-webhook-inbox/pull/1#issuecomment-7405716660) for measured results.
 - Claim, handler effects and acknowledgement share one transaction and physical master connection. The host must use transactional InnoDB tables. A crash before commit releases locks and rolls back effects; no durable processing lease is needed.
 - Handler exceptions roll back to a savepoint and record a bounded retry (2^attempt seconds capped at one hour); after maxAttempts the row is failed. Only the exception class is retained, not potentially sensitive exception messages.
 - Deadlocks and loss of the transaction are infrastructure failures; propagate them rather than writing a retry without the lock. A supervisor must retry. A lock timeout or transaction failure can prevent a retry counter update. There is no exactly-once promise for external effects, arbitrary handler code or an event admitted under different IDs.
