@@ -15,12 +15,14 @@ function db(): Connection {
     if (!$dsn) {
         throw new RuntimeException('INBOX_DSN must point to a disposable database');
     }
-    return new Connection([
+    $connection = new Connection([
         'dsn' => $dsn, 'username' => getenv('INBOX_USER') ?: 'inbox',
         'password' => getenv('INBOX_PASSWORD') ?: 'inbox-test',
         'charset' => 'utf8mb4', 'tablePrefix' => 'test_',
         'enableQueryCache' => false,
     ]);
+    $connection->createCommand('SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED')->execute();
+    return $connection;
 }
 function check(bool $condition, string $message): void {
     if (!$condition) {
@@ -32,6 +34,13 @@ function handler(string $mode = 'ok'): EventHandler {
         public function __construct(private string $mode) {}
         public function handle(Connection $db, array $event): void {
             $db->createCommand()->insert('test_effects', ['inbox_id' => $event['id']])->execute();
+            if ($this->mode === 'nested') {
+                $db->beginTransaction();
+                throw new RuntimeException('nested transaction');
+            }
+            if ($this->mode === 'deadlock') {
+                throw new yii\db\Exception('simulated deadlock error', ['40001', 1213, 'test']);
+            }
             if ($this->mode === 'fail') {
                 throw new RuntimeException('example secret must not be stored');
             }
@@ -129,4 +138,20 @@ check((int)$db->createCommand('SELECT COUNT(*) FROM test_effects')->queryScalar(
 check($worker->runOnce(), 'crash recovery');
 check((int)$db->createCommand('SELECT COUNT(*) FROM test_effects')->queryScalar() === 17, 'recovered once');
 check(!$worker->runOnce(), 'drained');
+foreach (['nested','deadlock'] as $fault) {
+    check($inbox->receive('fault', $fault, 'body') === 'accepted', 'fault event');
+    $thrown = false;
+    try {
+        (new Worker($db, handler($fault)))->runOnce();
+    } catch (Throwable $expected) {
+        $thrown = true;
+    }
+    check($thrown, 'transaction fault propagated');
+    check($db->getTransaction() === null && !$db->getMasterPdo()->inTransaction(), 'transaction cleaned up');
+    $row = $db->createCommand("SELECT status,attempts FROM test_webhook_inbox WHERE source='fault' AND event_id=:id", [':id'=>$fault])->queryOne();
+    check($row['status'] === 'pending' && (int)$row['attempts'] === 0, 'fault not acknowledged');
+    check($worker->runOnce(), 'fault recovered');
+}
+check((int)$db->createCommand('SELECT COUNT(*) FROM test_effects')->queryScalar() === 19, 'all effects recovered');
+check(!$worker->runOnce(), 'drained after faults');
 echo "Integration PASS on " . $db->createCommand('SELECT VERSION()')->queryScalar() . PHP_EOL;

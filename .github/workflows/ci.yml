@@ -26,7 +26,6 @@ jobs:
           --health-cmd="mysqladmin ping -h 127.0.0.1 --silent"
           --health-interval=10s --health-timeout=5s --health-retries=15
     env:
-      INBOX_DSN: mysql:host=127.0.0.1;port=${{ job.services.mysql.ports[3306] }};dbname=inbox
       INBOX_USER: inbox
       INBOX_PASSWORD: inbox-test
     steps:
@@ -43,3 +42,5 @@ jobs:
       - run: composer licenses --format=json
       - run: composer audit
       - run: composer test
+        env:
+          INBOX_DSN: mysql:host=127.0.0.1;port=${{ job.services.mysql.ports[3306] }};dbname=inbox

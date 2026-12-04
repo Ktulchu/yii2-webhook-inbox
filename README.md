@@ -74,7 +74,7 @@ Configure a Worker instance under the worker property of Ktulchu\Yii2WebhookInbo
 
 ## Development
 
-composer install; composer lint; composer test. Integration tests require a dedicated disposable MySQL database (the test suite drops its own tables). Set INBOX_DSN, INBOX_USER and INBOX_PASSWORD. CI targets MySQL 5.6, 5.7, 8.0 and 8.4. No production readiness claim before the matrix and independent review pass.
+composer install; composer lint; composer test. Integration tests require a dedicated disposable MySQL database (the test suite drops its own tables). Set INBOX_DSN, INBOX_USER and INBOX_PASSWORD. CI targets MySQL 5.6, 5.7, 8.0 and 8.4. Concurrent tests use READ COMMITTED; the deadlock test injects a driver exception and does not replace a real server-deadlock test. No production readiness claim before the matrix and independent review pass.
 
 ## License
 

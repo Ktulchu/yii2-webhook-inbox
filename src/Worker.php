@@ -64,7 +64,7 @@ final class Worker
                 } catch (Throwable $error) {
                     // MySQL may have rolled back the entire transaction (e.g. deadlock).
                     // Never write a retry in autocommit after losing the event lock.
-                    if (!$this->db->active() ||
+                    if (!$this->db->active() || $connection->getTransaction() !== $tx || $tx->getLevel() !== 1 ||
                         ($error instanceof Exception && (int) ($error->errorInfo[1] ?? 0) === 1213)) {
                         throw $error;
                     }
